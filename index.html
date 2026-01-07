@@ -1,348 +1,341 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Camera, 
-  Upload, 
-  Table, 
-  Download, 
-  Copy, 
-  Trash2, 
-  RefreshCcw, 
-  FileSpreadsheet,
-  AlertCircle,
-  CheckCircle2,
-  Loader2
-} from 'lucide-react';
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image To Table Pro - AI Scanner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
 
-const App = () => {
-  const [image, setImage] = useState(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [tableData, setTableData] = useState(null);
-  const [error, setError] = useState(null);
-  const [status, setStatus] = useState('');
-  const fileInputRef = useRef(null);
-
-  const apiKey = ""; // API Key disediakan oleh runtime
-
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (f) => {
-        setImage(f.target.result);
-        setTableData(null);
-        setError(null);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const processImage = async () => {
-    if (!image) return;
-
-    setIsProcessing(true);
-    setError(null);
-    setStatus('Menganalisis gambar dengan AI...');
-
-    const base64Data = image.split(',')[1];
-    
-    const systemPrompt = `
-      Anda adalah ahli ekstraksi data OCR. 
-      Tugas Anda adalah memindai gambar tabel dan mengonversinya menjadi format JSON yang terstruktur.
-      Kembalikan hanya objek JSON dengan struktur: 
-      { 
-        "headers": ["Kolom 1", "Kolom 2", ...], 
-        "rows": [["Data 1", "Data 2", ...], [...]] 
-      }
-      Pastikan semua teks terbaca dengan akurat sesuai bahasa di gambar. Jika ada sel kosong, isi dengan "".
-    `;
-
-    const userQuery = "Ekstrak tabel dari gambar ini ke dalam format JSON yang terstruktur.";
-
-    const payload = {
-      contents: [{
-        role: "user",
-        parts: [
-          { text: userQuery },
-          { inlineData: { mimeType: "image/png", data: base64Data } }
-        ]
-      }],
-      systemInstruction: {
-        parts: [{ text: systemPrompt }]
-      },
-      generationConfig: {
-        responseMimeType: "application/json"
-      }
-    };
-
-    const fetchWithRetry = async (retries = 5, delay = 1000) => {
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        if (!response.ok) throw new Error('Gagal memproses gambar');
-        
-        const result = await response.json();
-        const jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
-        return JSON.parse(jsonText);
-      } catch (err) {
-        if (retries > 0) {
-          await new Promise(res => setTimeout(res, delay));
-          return fetchWithRetry(retries - 1, delay * 2);
-        }
-        throw err;
-      }
-    };
-
-    try {
-      const data = await fetchWithRetry();
-      setTableData(data);
-      setStatus('Pemindaian selesai!');
-    } catch (err) {
-      setError('Terjadi kesalahan saat memproses gambar. Pastikan gambar jelas dan coba lagi.');
-      console.error(err);
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const copyToClipboard = () => {
-    if (!tableData) return;
-    const csvContent = [
-      tableData.headers.join('\t'),
-      ...tableData.rows.map(row => row.join('\t'))
-    ].join('\n');
-    
-    const textArea = document.createElement("textarea");
-    textArea.value = csvContent;
-    document.body.appendChild(textArea);
-    textArea.select();
-    try {
-      document.execCommand('copy');
-      setStatus('Tabel berhasil disalin ke clipboard!');
-      setTimeout(() => setStatus(''), 3000);
-    } catch (err) {
-      setError('Gagal menyalin data.');
-    }
-    document.body.removeChild(textArea);
-  };
-
-  const downloadCSV = () => {
-    if (!tableData) return;
-    const csvContent = [
-      tableData.headers.join(','),
-      ...tableData.rows.map(row => row.map(cell => `"${cell}"`).join(','))
-    ].join('\n');
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", "ekstraksi_tabel.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const updateCell = (rowIndex, colIndex, value, isHeader = false) => {
-    const newData = { ...tableData };
-    if (isHeader) {
-      newData.headers[colIndex] = value;
-    } else {
-      newData.rows[rowIndex][colIndex] = value;
-    }
-    setTableData(newData);
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-800">
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <header className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-200">
-              <Table className="text-white w-6 h-6" />
+    <div class="max-w-6xl mx-auto p-4 md:p-8">
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-200 text-white">
+                    <i class="fas fa-table fa-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight">Image To Table <span class="text-blue-600">Pro</span></h1>
+                    <p class="text-slate-500 text-sm">Ubah foto dokumen menjadi data digital terstruktur</p>
+                </div>
             </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Image To Table <span className="text-blue-600">Pro</span></h1>
-              <p className="text-slate-500 text-sm">Ubah foto dokumen tabel menjadi data digital siap pakai</p>
+            <div class="flex gap-2">
+                <input type="file" id="fileInput" accept="image/*" class="hidden">
+                <button onclick="document.getElementById('fileInput').click()" class="flex items-center gap-2 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 transition-all px-4 py-2 rounded-lg font-medium shadow-sm">
+                    <i class="fas fa-upload"></i>
+                    Unggah Foto
+                </button>
             </div>
-          </div>
-          <div className="flex gap-2">
-            <button 
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-2 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 transition-all px-4 py-2 rounded-lg font-medium shadow-sm"
-            >
-              <Upload size={18} />
-              Unggah Foto
-            </button>
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              onChange={handleImageUpload} 
-              accept="image/*" 
-              className="hidden" 
-            />
-          </div>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Sisi Kiri: Preview Gambar */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 min-h-[300px] flex flex-col">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
-                <Camera size={14} /> Preview Gambar
-              </h2>
-              
-              {!image ? (
-                <div 
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 border-2 border-dashed border-slate-200 rounded-xl flex flex-col items-center justify-center gap-3 cursor-pointer hover:bg-slate-50 transition-colors p-8 text-center"
-                >
-                  <Upload className="w-12 h-12 text-slate-300" />
-                  <div>
-                    <p className="font-medium text-slate-600">Klik untuk pilih gambar</p>
-                    <p className="text-xs text-slate-400 mt-1">Mendukung PNG, JPG, JPEG</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="relative flex-1 group">
-                  <img 
-                    src={image} 
-                    alt="Uploaded source" 
-                    className="w-full h-auto max-h-[500px] rounded-lg object-contain bg-slate-100 border border-slate-100" 
-                  />
-                  <div className="absolute top-2 right-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button 
-                      onClick={() => setImage(null)}
-                      className="p-2 bg-red-500 text-white rounded-full shadow-lg hover:bg-red-600 transition-colors"
-                    >
-                      <Trash2 size={16} />
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <!-- Sisi Kiri: Preview & Control -->
+            <div class="lg:col-span-5 space-y-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 min-h-[300px] flex flex-col">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
+                        <i class="fas fa-camera"></i> Preview Gambar
+                    </h2>
+                    
+                    <div id="dropZone" class="flex-1 border-2 border-dashed border-slate-200 rounded-xl flex flex-col items-center justify-center gap-3 cursor-pointer hover:bg-slate-50 transition-colors p-8 text-center">
+                        <div id="emptyPreview" class="flex flex-col items-center">
+                            <i class="fas fa-cloud-upload-alt text-4xl text-slate-300 mb-3"></i>
+                            <p class="font-medium text-slate-600">Klik atau seret gambar ke sini</p>
+                            <p class="text-xs text-slate-400 mt-1">Mendukung PNG, JPG, JPEG</p>
+                        </div>
+                        <img id="imagePreview" src="#" alt="Preview" class="hidden w-full h-auto max-h-[500px] rounded-lg object-contain bg-slate-100 border border-slate-100">
+                    </div>
+
+                    <button id="processBtn" disabled class="w-full mt-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-semibold py-3 rounded-xl shadow-lg shadow-blue-100 transition-all flex items-center justify-center gap-2 hidden">
+                        <i class="fas fa-magic"></i>
+                        Mulai Pindai Tabel
                     </button>
-                  </div>
-                </div>
-              )}
 
-              {image && !tableData && !isProcessing && (
-                <button 
-                  onClick={processImage}
-                  className="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl shadow-lg shadow-blue-100 transition-all flex items-center justify-center gap-2"
-                >
-                  <RefreshCcw size={18} />
-                  Mulai Pindai Tabel
-                </button>
-              )}
-
-              {isProcessing && (
-                <div className="w-full mt-4 bg-blue-50 text-blue-700 font-medium py-3 rounded-xl flex items-center justify-center gap-3">
-                  <Loader2 className="animate-spin" size={20} />
-                  Memproses AI...
+                    <div id="loadingState" class="w-full mt-4 bg-blue-50 text-blue-700 font-medium py-3 rounded-xl flex items-center justify-center gap-3 hidden">
+                        <i class="fas fa-circle-notch animate-spin"></i>
+                        Menganalisis dengan AI...
+                    </div>
                 </div>
-              )}
+
+                <!-- Status Messages -->
+                <div id="errorBox" class="bg-red-50 border border-red-100 text-red-600 p-4 rounded-xl flex items-start gap-3 hidden">
+                    <i class="fas fa-exclamation-circle mt-1"></i>
+                    <p id="errorMessage" class="text-sm"></p>
+                </div>
+
+                <div id="successBox" class="bg-emerald-50 border border-emerald-100 text-emerald-700 p-4 rounded-xl flex items-start gap-3 hidden">
+                    <i class="fas fa-check-circle mt-1"></i>
+                    <p id="successMessage" class="text-sm font-medium"></p>
+                </div>
             </div>
 
-            {error && (
-              <div className="bg-red-50 border border-red-100 text-red-600 p-4 rounded-xl flex items-start gap-3">
-                <AlertCircle size={20} className="shrink-0 mt-0.5" />
-                <p className="text-sm">{error}</p>
-              </div>
-            )}
+            <!-- Sisi Kanan: Table Results -->
+            <div class="lg:col-span-7">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 min-h-[500px] flex flex-col">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                            <i class="fas fa-file-invoice"></i> Hasil Ekstraksi Data
+                        </h2>
+                        
+                        <div id="actionButtons" class="flex gap-2 hidden">
+                            <button onclick="copyToClipboard()" class="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Salin ke Clipboard">
+                                <i class="fas fa-copy text-lg"></i>
+                            </button>
+                            <button onclick="downloadCSV()" class="p-2 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all" title="Unduh CSV">
+                                <i class="fas fa-download text-lg"></i>
+                            </button>
+                        </div>
+                    </div>
 
-            {status && !error && (
-              <div className="bg-emerald-50 border border-emerald-100 text-emerald-700 p-4 rounded-xl flex items-start gap-3">
-                <CheckCircle2 size={20} className="shrink-0 mt-0.5" />
-                <p className="text-sm font-medium">{status}</p>
-              </div>
-            )}
-          </div>
+                    <div id="tableContainer" class="flex-1 flex flex-col overflow-hidden">
+                        <!-- Placeholder -->
+                        <div id="tablePlaceholder" class="flex-1 flex flex-col items-center justify-center text-center p-12 bg-slate-50/50 rounded-xl border border-slate-100">
+                            <i class="fas fa-table text-5xl text-slate-200 mb-4"></i>
+                            <h3 class="text-slate-500 font-medium">Belum ada data</h3>
+                            <p class="text-slate-400 text-sm max-w-[250px] mt-2">Data hasil pindaian akan muncul secara otomatis di sini.</p>
+                        </div>
 
-          {/* Sisi Kanan: Hasil Tabel */}
-          <div className="lg:col-span-7">
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 min-h-[500px] flex flex-col">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                  <FileSpreadsheet size={14} /> Hasil Ekstraksi Data
-                </h2>
-                
-                {tableData && (
-                  <div className="flex gap-2">
-                    <button 
-                      onClick={copyToClipboard}
-                      className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                      title="Salin ke Papan Klip"
-                    >
-                      <Copy size={20} />
-                    </button>
-                    <button 
-                      onClick={downloadCSV}
-                      className="p-2 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all"
-                      title="Unduh CSV"
-                    >
-                      <Download size={20} />
-                    </button>
-                  </div>
-                )}
-              </div>
+                        <!-- Data Table -->
+                        <div id="resultWrapper" class="hidden overflow-auto max-h-[600px] border border-slate-100 rounded-lg custom-scrollbar">
+                            <table id="dataTable" class="w-full text-left border-collapse">
+                                <thead id="tableHead" class="sticky top-0 bg-slate-100 z-10">
+                                    <!-- Headers dynamic -->
+                                </thead>
+                                <tbody id="tableBody" class="divide-y divide-slate-100">
+                                    <!-- Rows dynamic -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
 
-              {!tableData ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-slate-50/50 rounded-xl border border-slate-100">
-                  <Table className="w-16 h-16 text-slate-200 mb-4" />
-                  <h3 className="text-slate-500 font-medium">Belum ada data</h3>
-                  <p className="text-slate-400 text-sm max-w-[250px] mt-2">
-                    Unggah gambar dan tekan tombol "Mulai Pindai" untuk melihat hasilnya di sini.
-                  </p>
+                    <div id="tableFooter" class="mt-6 flex items-center justify-between text-xs text-slate-400 italic hidden">
+                        <span>* Klik sel mana pun untuk mengedit teks secara langsung</span>
+                        <span id="rowCount">0 baris terdeteksi</span>
+                    </div>
                 </div>
-              ) : (
-                <div className="overflow-auto max-h-[600px] border border-slate-100 rounded-lg">
-                  <table className="w-full text-left border-collapse">
-                    <thead className="sticky top-0 bg-slate-100 z-10">
-                      <tr>
-                        {tableData.headers.map((header, i) => (
-                          <th key={i} className="p-3 border-b border-slate-200">
-                            <input 
-                              type="text" 
-                              value={header}
-                              onChange={(e) => updateCell(0, i, e.target.value, true)}
-                              className="bg-transparent font-bold text-slate-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-400 rounded px-1"
-                            />
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {tableData.rows.map((row, rowIndex) => (
-                        <tr key={rowIndex} className="hover:bg-slate-50 transition-colors">
-                          {row.map((cell, colIndex) => (
-                            <td key={colIndex} className="p-3 text-sm text-slate-600">
-                              <input 
-                                type="text" 
-                                value={cell}
-                                onChange={(e) => updateCell(rowIndex, colIndex, e.target.value)}
-                                className="bg-transparent w-full focus:outline-none focus:ring-1 focus:ring-blue-300 rounded px-1 py-0.5"
-                              />
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {tableData && (
-                <div className="mt-6 flex items-center justify-between text-xs text-slate-400 italic">
-                  <span>* Klik sel mana pun untuk mengedit teks secara langsung</span>
-                  <span>{tableData.rows.length} baris terdeteksi</span>
-                </div>
-              )}
             </div>
-          </div>
         </div>
-      </div>
     </div>
-  );
-};
 
-export default App;
+    <script>
+        const apiKey = ""; // API Key disediakan oleh runtime
+        let currentTableData = null;
+        let base64Image = null;
+
+        const fileInput = document.getElementById('fileInput');
+        const imagePreview = document.getElementById('imagePreview');
+        const emptyPreview = document.getElementById('emptyPreview');
+        const processBtn = document.getElementById('processBtn');
+        const loadingState = document.getElementById('loadingState');
+        const resultWrapper = document.getElementById('resultWrapper');
+        const tablePlaceholder = document.getElementById('tablePlaceholder');
+        const actionButtons = document.getElementById('actionButtons');
+        const tableFooter = document.getElementById('tableFooter');
+        const errorBox = document.getElementById('errorBox');
+        const successBox = document.getElementById('successBox');
+
+        fileInput.addEventListener('change', handleFileSelect);
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                imagePreview.src = event.target.result;
+                imagePreview.classList.remove('hidden');
+                emptyPreview.classList.add('hidden');
+                processBtn.classList.remove('hidden');
+                processBtn.disabled = false;
+                base64Image = event.target.result.split(',')[1];
+                
+                // Reset state
+                resetResult();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function resetResult() {
+            currentTableData = null;
+            resultWrapper.classList.add('hidden');
+            tablePlaceholder.classList.remove('hidden');
+            actionButtons.classList.add('hidden');
+            tableFooter.classList.add('hidden');
+            errorBox.classList.add('hidden');
+            successBox.classList.add('hidden');
+        }
+
+        async function processImage() {
+            if (!base64Image) return;
+
+            processBtn.classList.add('hidden');
+            loadingState.classList.remove('hidden');
+            errorBox.classList.add('hidden');
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: "Ekstrak tabel dari gambar ini ke dalam format JSON yang terstruktur. Kembalikan hanya objek JSON: { \"headers\": [\"...\"], \"rows\": [[\"...\"], [...]] }" },
+                        { inlineData: { mimeType: "image/png", data: base64Image } }
+                    ]
+                }],
+                systemInstruction: {
+                    parts: [{ text: "Anda adalah ahli OCR. Ekstrak tabel ke JSON murni tanpa markdown. Jika sel kosong gunakan string kosong." }]
+                },
+                generationConfig: {
+                    responseMimeType: "application/json"
+                }
+            };
+
+            try {
+                const data = await fetchWithRetry(payload);
+                renderTable(data);
+                showSuccess("Pemindaian berhasil diselesaikan!");
+            } catch (err) {
+                showError("Gagal memproses gambar. Pastikan gambar cukup terang dan teks tabel terlihat jelas.");
+                processBtn.classList.remove('hidden');
+            } finally {
+                loadingState.classList.add('hidden');
+            }
+        }
+
+        async function fetchWithRetry(payload, retries = 5, delay = 1000) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error();
+                    const result = await response.json();
+                    return JSON.parse(result.candidates[0].content.parts[0].text);
+                } catch (e) {
+                    if (i === retries - 1) throw e;
+                    await new Promise(r => setTimeout(r, delay * Math.pow(2, i)));
+                }
+            }
+        }
+
+        function renderTable(data) {
+            currentTableData = data;
+            const thead = document.getElementById('tableHead');
+            const tbody = document.getElementById('tableBody');
+            
+            thead.innerHTML = '';
+            tbody.innerHTML = '';
+
+            // Render Headers
+            const headerRow = document.createElement('tr');
+            data.headers.forEach((h, i) => {
+                const th = document.createElement('th');
+                th.className = "p-3 border-b border-slate-200";
+                th.innerHTML = `<input type="text" value="${h}" oninput="updateCell(-1, ${i}, this.value)" class="bg-transparent font-bold text-slate-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-400 rounded px-1">`;
+                headerRow.appendChild(th);
+            });
+            thead.appendChild(headerRow);
+
+            // Render Rows
+            data.rows.forEach((row, rowIndex) => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors";
+                row.forEach((cell, colIndex) => {
+                    const td = document.createElement('td');
+                    td.className = "p-3 text-sm text-slate-600";
+                    td.innerHTML = `<input type="text" value="${cell}" oninput="updateCell(${rowIndex}, ${colIndex}, this.value)" class="bg-transparent w-full focus:outline-none focus:ring-1 focus:ring-blue-300 rounded px-1 py-0.5">`;
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('rowCount').innerText = `${data.rows.length} baris terdeteksi`;
+            
+            // UI Switch
+            tablePlaceholder.classList.add('hidden');
+            resultWrapper.classList.remove('hidden');
+            actionButtons.classList.remove('hidden');
+            tableFooter.classList.remove('hidden');
+        }
+
+        function updateCell(rowIdx, colIdx, val) {
+            if (rowIdx === -1) {
+                currentTableData.headers[colIdx] = val;
+            } else {
+                currentTableData.rows[rowIdx][colIdx] = val;
+            }
+        }
+
+        function copyToClipboard() {
+            if (!currentTableData) return;
+            const content = [
+                currentTableData.headers.join('\t'),
+                ...currentTableData.rows.map(r => r.join('\t'))
+            ].join('\n');
+
+            const tempInput = document.createElement('textarea');
+            tempInput.value = content;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            
+            showSuccess("Disalin ke papan klip! Siap untuk ditempel di Excel.");
+        }
+
+        function downloadCSV() {
+            if (!currentTableData) return;
+            const content = [
+                currentTableData.headers.map(h => `"${h}"`).join(','),
+                ...currentTableData.rows.map(r => r.map(c => `"${c}"`).join(','))
+            ].join('\n');
+
+            const blob = new Blob([content], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'hasil_scan_tabel.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        function showError(msg) {
+            document.getElementById('errorMessage').innerText = msg;
+            errorBox.classList.remove('hidden');
+            successBox.classList.add('hidden');
+        }
+
+        function showSuccess(msg) {
+            document.getElementById('successMessage').innerText = msg;
+            successBox.classList.remove('hidden');
+            errorBox.classList.add('hidden');
+            setTimeout(() => successBox.classList.add('hidden'), 5000);
+        }
+
+        processBtn.onclick = processImage;
+
+        // Drag and Drop
+        const dropZone = document.getElementById('dropZone');
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('bg-blue-50'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('bg-blue-50');
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('bg-blue-50');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFileSelect({ target: { files: e.dataTransfer.files } });
+            }
+        };
+    </script>
+</body>
+</html>
